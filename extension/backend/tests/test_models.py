@@ -77,6 +77,34 @@ class TestFromRequestValidation:
         assert notification.start_time == "2026-01-01T00:00:00Z"
         assert notification.end_time == "2026-02-01T00:00:00Z"
 
+    @pytest.mark.parametrize(
+        "key", ["start_time", "end_time", "daily_start_time", "daily_end_time"]
+    )
+    def test_blank_time_fields_mean_unset(self, key):
+        notification = Notification.from_request(_payload(**{key: "  "}))
+        assert getattr(notification, key) is None
+
+    @pytest.mark.parametrize("key", ["daily_start_time", "daily_end_time"])
+    def test_daily_time_with_offset_raises(self, key):
+        with pytest.raises(NotificationValidationError):
+            Notification.from_request(_payload(**{key: "09:00+00:00"}))
+
+    @pytest.mark.parametrize("key", ["active", "daily_timeframe_enabled"])
+    @pytest.mark.parametrize("value", ["false", 0, 1, []])
+    def test_non_boolean_flags_raise(self, key, value):
+        with pytest.raises(NotificationValidationError):
+            Notification.from_request(_payload(**{key: value}))
+
+    def test_boolean_flags_default_when_omitted(self):
+        notification = Notification.from_request(_payload())
+        assert notification.active is True
+        assert notification.daily_timeframe_enabled is False
+
+    @pytest.mark.parametrize("body", [["name"], "name", 5])
+    def test_non_object_body_raises(self, body):
+        with pytest.raises(NotificationValidationError):
+            Notification.from_request(body)
+
     def test_daily_timeframe_enabled_without_times_raises(self):
         with pytest.raises(NotificationValidationError):
             Notification.from_request(_payload(daily_timeframe_enabled=True))
@@ -180,6 +208,15 @@ class TestIsEffective:
         # end_time is exclusive
         assert notification.is_effective(at_end, set()) is False
         assert notification.is_effective(after, set()) is False
+
+    def test_window_without_offset_is_read_as_utc(self):
+        notification = Notification.from_request(
+            _payload(start_time="2026-06-01T00:00:00", end_time="2026-06-02T00:00:00")
+        )
+        before = datetime(2026, 5, 31, 23, 59, 59, tzinfo=timezone.utc)
+        inside = datetime(2026, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
+        assert notification.is_effective(before, set()) is False
+        assert notification.is_effective(inside, set()) is True
 
     def test_daily_timeframe_non_wrapping_window(self):
         notification = Notification.from_request(

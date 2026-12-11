@@ -45,27 +45,61 @@ def _require_str(payload: dict[str, Any], key: str) -> str:
     return value
 
 
+def _to_utc(value: str) -> datetime:
+    """
+    Parse a stored ISO-8601 timestamp, reading one without an offset as UTC.
+
+    `is_effective` compares against an aware `now`, and an aware/naive
+    comparison raises `TypeError`: one stored notification without an offset
+    would otherwise fail `get_active` for every user.
+    """
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _blank_to_none(value: Any) -> Any:
+    # A cleared text input posts "" rather than null; both mean "unset".
+    return None if isinstance(value, str) and not value.strip() else value
+
+
 def _parse_iso(value: Any, key: str) -> str | None:
+    value = _blank_to_none(value)
     if value is None:
         return None
     if not isinstance(value, str):
         raise NotificationValidationError(f"'{key}' must be an ISO-8601 string")
     try:
-        datetime.fromisoformat(value.replace("Z", "+00:00"))
+        _to_utc(value)
     except ValueError as ex:
         raise NotificationValidationError(f"'{key}' is not a valid ISO-8601 value") from ex
     return value
 
 
 def _parse_daily_time(value: Any, key: str) -> str | None:
+    value = _blank_to_none(value)
     if value is None:
         return None
     if not isinstance(value, str):
         raise NotificationValidationError(f"'{key}' must be an 'HH:MM' string")
     try:
-        time.fromisoformat(value)
+        parsed = time.fromisoformat(value)
     except ValueError as ex:
         raise NotificationValidationError(f"'{key}' must be an 'HH:MM' string") from ex
+    if parsed.tzinfo is not None:
+        # `is_effective` compares against a naive UTC time of day, and an
+        # aware/naive comparison raises `TypeError` for every recipient.
+        raise NotificationValidationError(
+            f"'{key}' must be an 'HH:MM' string without a UTC offset"
+        )
+    return value
+
+
+def _parse_bool(value: Any, key: str, default: bool) -> bool:
+    if value is None:
+        return default
+    if not isinstance(value, bool):
+        # No truthiness: the string "false" would otherwise turn a draft on.
+        raise NotificationValidationError(f"'{key}' must be a boolean")
     return value
 
 
@@ -130,6 +164,8 @@ class Notification:
         `notification_id`/`created_on` are supplied on update (carried over
         from the existing record) and omitted on create (freshly generated).
         """
+        if not isinstance(payload, dict):
+            raise NotificationValidationError("The request body must be a JSON object")
         name = _require_str(payload, "name")
         message = _require_str(payload, "message")
 
@@ -145,7 +181,9 @@ class Notification:
         ):
             raise NotificationValidationError("'target_roles' must be a list of strings")
 
-        daily_timeframe_enabled = bool(payload.get("daily_timeframe_enabled", False))
+        daily_timeframe_enabled = _parse_bool(
+            payload.get("daily_timeframe_enabled"), "daily_timeframe_enabled", False
+        )
         daily_start_time = _parse_daily_time(
             payload.get("daily_start_time"), "daily_start_time"
         )
@@ -164,7 +202,7 @@ class Notification:
             name=name,
             message=message,
             category=category,
-            active=bool(payload.get("active", True)),
+            active=_parse_bool(payload.get("active"), "active", True),
             target_roles=target_roles,
             start_time=_parse_iso(payload.get("start_time"), "start_time"),
             end_time=_parse_iso(payload.get("end_time"), "end_time"),
@@ -190,13 +228,9 @@ class Notification:
             return False
         if self.target_roles and not (set(self.target_roles) & user_role_names):
             return False
-        if self.start_time and now < datetime.fromisoformat(
-            self.start_time.replace("Z", "+00:00")
-        ):
+        if self.start_time and now < _to_utc(self.start_time):
             return False
-        if self.end_time and now >= datetime.fromisoformat(
-            self.end_time.replace("Z", "+00:00")
-        ):
+        if self.end_time and now >= _to_utc(self.end_time):
             return False
         if self.daily_timeframe_enabled and self.daily_start_time and self.daily_end_time:
             current = now.time()

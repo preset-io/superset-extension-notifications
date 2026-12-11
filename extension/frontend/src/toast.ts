@@ -27,6 +27,9 @@ export interface ToastOptions {
   duration?: number;
 }
 
+/** The host `toasts` default (apache/superset#46014), for every severity. */
+const HOST_DEFAULT_DURATION_MS = 8000;
+
 type AddToast = (text: string, options?: ToastOptions) => string;
 
 /**
@@ -78,7 +81,8 @@ export function showToast(
   }
   notification[severity]({
     title: message,
-    // antd takes seconds; `undefined` keeps antd's default.
-    duration: options?.duration != null ? options.duration / 1000 : undefined,
+    // antd takes seconds. Without a duration, use the host's 8 s rather than
+    // antd's 4.5 s, so a toast lasts as long on either path.
+    duration: (options?.duration ?? HOST_DEFAULT_DURATION_MS) / 1000,
   });
 }

@@ -230,6 +230,21 @@ describe('startNotificationPolling', () => {
     expect(mockGetActiveNotifications).not.toHaveBeenCalled();
   });
 
+  it('shows once per session when browser storage refuses reads and writes', async () => {
+    mockGetActiveNotifications.mockResolvedValue([makeNotification()]);
+    ctx.storage.local.get.mockRejectedValue(new Error('storage unavailable'));
+    ctx.storage.local.set.mockRejectedValue(new Error('quota exceeded'));
+
+    const stop = startNotificationPolling();
+    await flush();
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(5 * 60 * 1000);
+    await flush();
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it('swallows a failed poll instead of throwing', async () => {
     mockGetActiveNotifications.mockRejectedValueOnce(new Error('network blip'));
 

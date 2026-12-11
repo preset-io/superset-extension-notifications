@@ -72,6 +72,6 @@ test('falls back to antd notification when the host has no toasts namespace', ()
   showToast('error', 'boom', { duration: 3000 });
   showToast('info', 'hi');
   expect(notification.error).toHaveBeenCalledWith({ title: 'boom', duration: 3 });
-  expect(notification.info).toHaveBeenCalledWith({ title: 'hi', duration: undefined });
+  expect(notification.info).toHaveBeenCalledWith({ title: 'hi', duration: 8 });
   expect(hostToasts.addDangerToast).not.toHaveBeenCalled();
 });

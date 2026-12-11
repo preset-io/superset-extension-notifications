@@ -58,6 +58,26 @@ const showNotification = (notification: Notification) => {
 export function startNotificationPolling(): () => void {
   const ctx = extensions.getContext();
   let cancelled = false;
+  // Fallback for when browser storage refuses a read or write (blocked,
+  // quota): without it, a failed `set` would leave a once-only notification
+  // unrecorded and re-shown on every poll for the rest of the session.
+  const shownThisSession = new Map<string, number>();
+  const readLastShown = async (key: string): Promise<number | null> => {
+    try {
+      const stored = await ctx.storage.local.get<number>(key);
+      return stored ?? shownThisSession.get(key) ?? null;
+    } catch {
+      return shownThisSession.get(key) ?? null;
+    }
+  };
+  const recordShown = async (key: string, at: number): Promise<void> => {
+    shownThisSession.set(key, at);
+    try {
+      await ctx.storage.local.set(key, at);
+    } catch {
+      // Kept in memory above; nothing more to do.
+    }
+  };
 
   const poll = async () => {
     let active: Notification[];
@@ -73,10 +93,13 @@ export function startNotificationPolling(): () => void {
       return;
     }
 
-    await Promise.all(
+    // `allSettled`, so a storage failure on one notification neither hides
+    // the others nor escapes as an unhandled rejection: `poll` is fired
+    // without an `await`, from the interval and from activation.
+    await Promise.allSettled(
       active.map(async notification => {
         const key = `${LAST_SHOWN_KEY_PREFIX}${notification.id}`;
-        const lastShown = await ctx.storage.local.get<number>(key);
+        const lastShown = await readLastShown(key);
         const { retrigger_interval_minutes: retrigger } = notification;
         // `?? 0` here would collapse "unset" (never re-show) and "0"
         // (re-show on every poll) into the same behavior, since `0 * 60000`
@@ -92,7 +115,7 @@ export function startNotificationPolling(): () => void {
           return;
         }
         showNotification(notification);
-        await ctx.storage.local.set(key, Date.now());
+        await recordShown(key, Date.now());
       }),
     );
   };
