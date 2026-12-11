@@ -21,7 +21,8 @@ import { menus, views } from '@apache-superset/core';
 import AdminPanel from './AdminPanel';
 import { startNotificationPolling } from './useNotificationPolling';
 
-// Page ids must start with this extension's id (`community.notifications`).
+// Prefixed with this extension's id (`community.notifications`) so it can't
+// collide with another extension's page.
 const ADMIN_PAGE_ID = 'community.notifications.admin';
 
 // The admin screen is an extension page (SIP-235): served at
@@ -30,7 +31,7 @@ const ADMIN_PAGE_ID = 'community.notifications.admin';
 // same permission guarding the data behind it.
 views.registerView(
   { id: ADMIN_PAGE_ID, name: 'In-App Notifications' },
-  views.Locations.page,
+  views.PAGE_LOCATION,
   AdminPanel,
   {
     classPermissionName: 'community_notifications',
@@ -43,8 +44,9 @@ menus.registerMenuItem(
     page: ADMIN_PAGE_ID,
     icon: 'BellOutlined',
     description: 'Manage admin-configured in-app notifications',
+    section: 'Manage',
   },
-  menus.Locations.settingsMenu,
+  menus.SETTINGS_MENU_LOCATION,
   'primary',
 );
 

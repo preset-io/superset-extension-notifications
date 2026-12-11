@@ -31,7 +31,6 @@ import {
   Table,
   Tag,
 } from 'antd';
-import { window as supersetWindow } from '@apache-superset/core';
 import {
   createNotification,
   deleteNotification,
@@ -40,6 +39,7 @@ import {
   Role,
   updateNotification,
 } from './api';
+import { showToast } from './toast';
 import { Notification, NotificationDraft } from './types';
 
 const CATEGORY_OPTIONS = [
@@ -82,7 +82,8 @@ const AdminPanel: React.FC = () => {
     try {
       setNotifications(await listNotifications());
     } catch (err) {
-      supersetWindow.showErrorMessage(
+      showToast(
+        'error',
         err instanceof Error ? err.message : 'Failed to load notifications',
       );
     } finally {
@@ -99,7 +100,8 @@ const AdminPanel: React.FC = () => {
     listRoles()
       .then(setRoles)
       .catch(err =>
-        supersetWindow.showErrorMessage(
+        showToast(
+          'error',
           err instanceof Error ? err.message : 'Failed to load roles',
         ),
       );
@@ -121,10 +123,11 @@ const AdminPanel: React.FC = () => {
   const handleDelete = async (id: string) => {
     try {
       await deleteNotification(id);
-      supersetWindow.showInformationMessage('Notification deleted');
+      showToast('success', 'Notification deleted');
       refresh();
     } catch (err) {
-      supersetWindow.showErrorMessage(
+      showToast(
+        'error',
         err instanceof Error ? err.message : 'Failed to delete notification',
       );
     }
@@ -135,15 +138,16 @@ const AdminPanel: React.FC = () => {
     try {
       if (editing) {
         await updateNotification(editing.id, draft);
-        supersetWindow.showInformationMessage('Notification updated');
+        showToast('success', 'Notification updated');
       } else {
         await createNotification(draft);
-        supersetWindow.showInformationMessage('Notification created');
+        showToast('success', 'Notification created');
       }
       setModalOpen(false);
       refresh();
     } catch (err) {
-      supersetWindow.showErrorMessage(
+      showToast(
+        'error',
         err instanceof Error ? err.message : 'Failed to save notification',
       );
     }

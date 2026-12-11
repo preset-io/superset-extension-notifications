@@ -17,7 +17,7 @@
  * under the License.
  */
 
-import { extensions, window as supersetWindow } from '@apache-superset/core';
+import { extensions } from '@apache-superset/core';
 import { getActiveNotifications } from './api';
 import { startNotificationPolling } from './useNotificationPolling';
 import { Notification } from './types';
@@ -25,12 +25,20 @@ import { Notification } from './types';
 jest.mock('./api');
 jest.mock('@apache-superset/core', () => ({
   extensions: { getContext: jest.fn() },
-  window: {
-    showInformationMessage: jest.fn(),
-    showWarningMessage: jest.fn(),
-    showErrorMessage: jest.fn(),
+  toasts: {
+    addInfoToast: jest.fn(),
+    addWarningToast: jest.fn(),
+    addDangerToast: jest.fn(),
   },
 }));
+
+// Read from the mock rather than imported by name, so this file type-checks
+// against an `@apache-superset/core` without the `toasts` namespace too.
+const hostToasts = (
+  jest.requireMock('@apache-superset/core') as {
+    toasts: Record<string, jest.Mock>;
+  }
+).toasts;
 
 const mockGetActiveNotifications = getActiveNotifications as jest.MockedFunction<
   typeof getActiveNotifications
@@ -61,10 +69,10 @@ const makeNotification = (overrides: Partial<Notification> = {}): Notification =
 describe('startNotificationPolling', () => {
   let localStore: Map<string, number>;
   let ctx: {
-    window: {
-      showInformationMessage: jest.Mock;
-      showWarningMessage: jest.Mock;
-      showErrorMessage: jest.Mock;
+    toasts: {
+      addInfoToast: jest.Mock;
+      addWarningToast: jest.Mock;
+      addDangerToast: jest.Mock;
     };
     storage: { local: { get: jest.Mock; set: jest.Mock } };
   };
@@ -73,9 +81,9 @@ describe('startNotificationPolling', () => {
     jest.useFakeTimers();
     localStore = new Map();
     ctx = {
-      // Toasts go through the SDK's `window` namespace, not the context;
-      // pointing `ctx.window` at that mock keeps the assertions below terse.
-      window: supersetWindow as unknown as typeof ctx.window,
+      // Toasts go through the SDK's `toasts` namespace, not the context;
+      // pointing `ctx.toasts` at that mock keeps the assertions below terse.
+      toasts: hostToasts as unknown as typeof ctx.toasts,
       storage: {
         local: {
           get: jest.fn((key: string) => Promise.resolve(localStore.get(key) ?? null)),
@@ -108,13 +116,13 @@ describe('startNotificationPolling', () => {
     const stop = startNotificationPolling();
     await flush();
 
-    expect(ctx.window.showInformationMessage).toHaveBeenCalledWith(
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledWith(
       'DB maintenance tonight',
     );
     stop();
   });
 
-  it('routes each category to the matching window method', async () => {
+  it('routes each category to the matching toast', async () => {
     mockGetActiveNotifications.mockResolvedValue([
       makeNotification({ id: 'warn', category: 'warning', message: 'careful' }),
       makeNotification({ id: 'err', category: 'error', message: 'uh oh' }),
@@ -123,8 +131,8 @@ describe('startNotificationPolling', () => {
     const stop = startNotificationPolling();
     await flush();
 
-    expect(ctx.window.showWarningMessage).toHaveBeenCalledWith('careful');
-    expect(ctx.window.showErrorMessage).toHaveBeenCalledWith('uh oh');
+    expect(ctx.toasts.addWarningToast).toHaveBeenCalledWith('careful');
+    expect(ctx.toasts.addDangerToast).toHaveBeenCalledWith('uh oh');
     stop();
   });
 
@@ -133,12 +141,12 @@ describe('startNotificationPolling', () => {
 
     const stop = startNotificationPolling();
     await flush();
-    expect(ctx.window.showInformationMessage).toHaveBeenCalledTimes(1);
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledTimes(1);
 
     jest.advanceTimersByTime(5 * 60 * 1000);
     await flush();
 
-    expect(ctx.window.showInformationMessage).toHaveBeenCalledTimes(1);
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledTimes(1);
     stop();
   });
 
@@ -149,14 +157,14 @@ describe('startNotificationPolling', () => {
 
     const stop = startNotificationPolling();
     await flush();
-    expect(ctx.window.showInformationMessage).toHaveBeenCalledTimes(1);
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledTimes(1);
 
     // A 0-minute interval is "always due" -- elapsed time since any past
     // timestamp is >= 0 -- so the very next poll re-shows it too, distinct
     // from an unset interval (the test above), which shows only once ever.
     jest.advanceTimersByTime(5 * 60 * 1000);
     await flush();
-    expect(ctx.window.showInformationMessage).toHaveBeenCalledTimes(2);
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledTimes(2);
 
     stop();
   });
@@ -168,17 +176,17 @@ describe('startNotificationPolling', () => {
 
     const stop = startNotificationPolling();
     await flush();
-    expect(ctx.window.showInformationMessage).toHaveBeenCalledTimes(1);
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledTimes(1);
 
     // Still under 10 minutes: one more 5-minute poll shouldn't re-show.
     jest.advanceTimersByTime(5 * 60 * 1000);
     await flush();
-    expect(ctx.window.showInformationMessage).toHaveBeenCalledTimes(1);
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledTimes(1);
 
     // Now past 10 minutes total: due again.
     jest.advanceTimersByTime(5 * 60 * 1000);
     await flush();
-    expect(ctx.window.showInformationMessage).toHaveBeenCalledTimes(2);
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledTimes(2);
 
     stop();
   });
@@ -191,7 +199,7 @@ describe('startNotificationPolling', () => {
     const stop = startNotificationPolling();
     await flush();
 
-    expect(ctx.window.showInformationMessage).toHaveBeenCalledWith(
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledWith(
       'DB maintenance tonight',
       { duration: 10000 },
     );
@@ -204,7 +212,7 @@ describe('startNotificationPolling', () => {
     const stop = startNotificationPolling();
     await flush();
 
-    expect(ctx.window.showInformationMessage).toHaveBeenCalledWith(
+    expect(ctx.toasts.addInfoToast).toHaveBeenCalledWith(
       'DB maintenance tonight',
     );
     stop();
@@ -228,7 +236,7 @@ describe('startNotificationPolling', () => {
     const stop = startNotificationPolling();
     await flush();
 
-    expect(ctx.window.showInformationMessage).not.toHaveBeenCalled();
+    expect(ctx.toasts.addInfoToast).not.toHaveBeenCalled();
     stop();
   });
 });

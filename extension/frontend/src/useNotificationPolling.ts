@@ -17,39 +17,31 @@
  * under the License.
  */
 
-import { extensions, window as supersetWindow } from '@apache-superset/core';
+import { extensions } from '@apache-superset/core';
 import { getActiveNotifications } from './api';
+import { showToast, ToastSeverity } from './toast';
 import { Notification, NotificationCategory } from './types';
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
 const LAST_SHOWN_KEY_PREFIX = 'lastShown:';
 
-type ShowMessage = (
-  message: string,
-  options?: { duration?: number },
-) => void;
+const SEVERITY: Record<NotificationCategory, ToastSeverity> = {
+  info: 'info',
+  warning: 'warning',
+  error: 'error',
+};
 
-// The host's global toast surface (the SDK's `window` namespace), aliased so
-// it doesn't shadow the browser's `window`.
-const showToast = (notification: Notification) => {
-  const showByCategory: Record<NotificationCategory, ShowMessage> = {
-    info: supersetWindow.showInformationMessage,
-    warning: supersetWindow.showWarningMessage,
-    error: supersetWindow.showErrorMessage,
-  };
-  const show = showByCategory[notification.category];
+const showNotification = (notification: Notification) => {
   // `duration_seconds` is seconds (matches the admin form and the backend
-  // model); the host's toast option takes milliseconds. `null` means "defer
-  // to the host's per-severity default" -- call with no options at all
-  // rather than an explicit `duration: undefined`, so the host's own
-  // per-category fallback applies.
-  if (notification.duration_seconds != null) {
-    show(notification.message, {
-      duration: notification.duration_seconds * 1000,
-    });
-  } else {
-    show(notification.message);
-  }
+  // model); the toast option takes milliseconds. `null` means "defer to the
+  // host's default", so no duration is passed at all.
+  showToast(
+    SEVERITY[notification.category],
+    notification.message,
+    notification.duration_seconds != null
+      ? { duration: notification.duration_seconds * 1000 }
+      : undefined,
+  );
 };
 
 /**
@@ -99,7 +91,7 @@ export function startNotificationPolling(): () => void {
         if (!due) {
           return;
         }
-        showToast(notification);
+        showNotification(notification);
         await ctx.storage.local.set(key, Date.now());
       }),
     );

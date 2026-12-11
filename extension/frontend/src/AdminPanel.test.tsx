@@ -36,7 +36,6 @@
 
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { window as supersetWindow } from '@apache-superset/core';
 import AdminPanel from './AdminPanel';
 import { listNotifications, listRoles } from './api';
 import { Notification } from './types';
@@ -50,10 +49,11 @@ jest.mock('./api', () => ({
   listRoles: jest.fn(),
 }));
 jest.mock('@apache-superset/core', () => ({
-  window: {
-    showInformationMessage: jest.fn(),
-    showWarningMessage: jest.fn(),
-    showErrorMessage: jest.fn(),
+  toasts: {
+    addInfoToast: jest.fn(),
+    addSuccessToast: jest.fn(),
+    addWarningToast: jest.fn(),
+    addDangerToast: jest.fn(),
   },
   authentication: { getCSRFToken: jest.fn() },
 }));
@@ -62,7 +62,11 @@ const mockListNotifications = listNotifications as jest.MockedFunction<
   typeof listNotifications
 >;
 const mockListRoles = listRoles as jest.MockedFunction<typeof listRoles>;
-const showErrorMessage = supersetWindow.showErrorMessage as jest.Mock;
+const { addDangerToast } = (
+  jest.requireMock('@apache-superset/core') as {
+    toasts: Record<string, jest.Mock>;
+  }
+).toasts;
 
 const EXISTING: Notification = {
   id: 'n1',
@@ -152,7 +156,7 @@ describe('AdminPanel', () => {
     render(<AdminPanel />);
 
     expect(await screen.findByText('Maintenance window')).toBeInTheDocument();
-    expect(showErrorMessage).toHaveBeenCalledWith('roles endpoint down');
+    expect(addDangerToast).toHaveBeenCalledWith('roles endpoint down');
   });
 
   it('surfaces a load failure as an error toast instead of an empty table', async () => {
@@ -161,6 +165,6 @@ describe('AdminPanel', () => {
     render(<AdminPanel />);
 
     await screen.findByRole('button', { name: /new notification/i });
-    expect(showErrorMessage).toHaveBeenCalledWith('network blip');
+    expect(addDangerToast).toHaveBeenCalledWith('network blip');
   });
 });
