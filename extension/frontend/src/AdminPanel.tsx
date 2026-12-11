@@ -31,7 +31,6 @@ import {
   Table,
   Tag,
 } from 'antd';
-import { window as supersetWindow } from '@apache-superset/core';
 import {
   createNotification,
   deleteNotification,
@@ -40,6 +39,7 @@ import {
   Role,
   updateNotification,
 } from './api';
+import { showToast } from './toast';
 import { Notification, NotificationDraft } from './types';
 
 const CATEGORY_OPTIONS = [
@@ -75,6 +75,7 @@ const AdminPanel: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Notification | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<NotificationDraft>();
 
   const refresh = async () => {
@@ -82,7 +83,8 @@ const AdminPanel: React.FC = () => {
     try {
       setNotifications(await listNotifications());
     } catch (err) {
-      supersetWindow.showErrorMessage(
+      showToast(
+        'error',
         err instanceof Error ? err.message : 'Failed to load notifications',
       );
     } finally {
@@ -99,7 +101,8 @@ const AdminPanel: React.FC = () => {
     listRoles()
       .then(setRoles)
       .catch(err =>
-        supersetWindow.showErrorMessage(
+        showToast(
+          'error',
           err instanceof Error ? err.message : 'Failed to load roles',
         ),
       );
@@ -121,31 +124,41 @@ const AdminPanel: React.FC = () => {
   const handleDelete = async (id: string) => {
     try {
       await deleteNotification(id);
-      supersetWindow.showInformationMessage('Notification deleted');
+      showToast('success', 'Notification deleted');
       refresh();
     } catch (err) {
-      supersetWindow.showErrorMessage(
+      showToast(
+        'error',
         err instanceof Error ? err.message : 'Failed to delete notification',
       );
     }
   };
 
   const handleSubmit = async () => {
+    if (saving) {
+      return;
+    }
     const draft = (await form.validateFields()) as NotificationDraft;
+    // Held until the request settles, so a second OK click can't send a
+    // second POST (and a second, separately delivered notification).
+    setSaving(true);
     try {
       if (editing) {
         await updateNotification(editing.id, draft);
-        supersetWindow.showInformationMessage('Notification updated');
+        showToast('success', 'Notification updated');
       } else {
         await createNotification(draft);
-        supersetWindow.showInformationMessage('Notification created');
+        showToast('success', 'Notification created');
       }
       setModalOpen(false);
       refresh();
     } catch (err) {
-      supersetWindow.showErrorMessage(
+      showToast(
+        'error',
         err instanceof Error ? err.message : 'Failed to save notification',
       );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -208,6 +221,7 @@ const AdminPanel: React.FC = () => {
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={handleSubmit}
+        confirmLoading={saving}
         destroyOnHidden
       >
         <Form form={form} layout="vertical" initialValues={EMPTY_DRAFT}>
@@ -257,7 +271,7 @@ const AdminPanel: React.FC = () => {
           <Form.Item
             name="retrigger_interval_minutes"
             label="Re-show after (minutes)"
-            tooltip="Leave blank to show a user this notification only once, ever. 0 shows it again on every page load. Any other number waits that many minutes before showing it again."
+            tooltip="Leave blank to show a user this notification only once, ever. 0 shows it again on every page load and every 5-minute check. Any other number waits that many minutes before showing it again."
           >
             {/* antd's plain Input with type="number" reports its value as a
                 string, which the backend's isinstance(value, int) check
@@ -273,12 +287,12 @@ const AdminPanel: React.FC = () => {
           <Form.Item
             name="duration_seconds"
             label="Toast duration (seconds)"
-            tooltip="Leave blank to use the host's default duration for this category."
+            tooltip="Leave blank for the default (8 seconds, whatever the category). 0 keeps the toast open until the user closes it."
           >
             <InputNumber
               min={0}
               style={{ width: '100%' }}
-              placeholder="Blank = host default"
+              placeholder="Blank = 8 s, 0 = until closed"
             />
           </Form.Item>
         </Form>

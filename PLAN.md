@@ -36,6 +36,11 @@ Tracking doc for implementing [apache/superset#24271](https://github.com/apache/
       against a freshly built `@apache-superset/core` (2026-10-13) — see
       below.
 
+- [x] Ported off #44101 to `master`'s SIP-235 API (#45522) plus the
+      `toasts` namespace from #46014, with an antd fallback while #46014 is
+      open; verified in Docker against `master` alone and `master` + #46014
+      (2026-12-10). See `superset-patches/README.md`.
+
 ## `duration_seconds` closed out (2026-10-13)
 
 The Phase-0 gap this doc originally flagged (`ExtensionContext.window`
